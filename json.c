@@ -61,6 +61,17 @@ static char *json_strdup(const char *str)
 	return ret;
 }
 
+/* Copy len bytes and append a trailing NUL (payload may contain NULs). */
+static char *json_strdup_len(const char *str, size_t len)
+{
+	char *ret = (char*) malloc(len + 1);
+	if (ret == NULL)
+		out_of_memory();
+	memcpy(ret, str, len);
+	ret[len] = '\0';
+	return ret;
+}
+
 /* String buffer */
 
 typedef struct
@@ -233,6 +244,23 @@ static bool utf8_validate(const char *s)
 	return true;
 }
 
+/* Validate UTF-8 over an explicit byte length (embedded NULs allowed). */
+static bool utf8_validate_len(const char *s, size_t length)
+{
+	size_t i = 0;
+	
+	while (i < length) {
+		int len = utf8_validate_cz(s + i);
+		if (len == 0)
+			return false;
+		if ((size_t)len > length - i)
+			return false;
+		i += (size_t)len;
+	}
+	
+	return true;
+}
+
 /*
  * Read a single UTF-8 character starting at @s,
  * returning the length, in bytes, of the character read.
@@ -367,7 +395,7 @@ static void skip_space      (const char **sp);
 
 static void emit_value              (SB *out, const JsonNode *node);
 static void emit_value_indented     (SB *out, const JsonNode *node, const char *space, int indent_level);
-static void emit_string             (SB *out, const char *str);
+static void emit_string             (SB *out, const char *str, size_t len);
 static void emit_number             (SB *out, double num);
 static void emit_array              (SB *out, const JsonNode *array);
 static void emit_array_indented     (SB *out, const JsonNode *array, const char *space, int indent_level);
@@ -416,7 +444,7 @@ char *json_encode_string(const char *str)
 	SB sb;
 	sb_init(&sb);
 	
-	emit_string(&sb, str);
+	emit_string(&sb, str, strlen(str));
 	
 	return sb_finish(&sb);
 }
@@ -534,16 +562,22 @@ JsonNode *json_mkbool(bool b)
 	return ret;
 }
 
-static JsonNode *mkstring(char *s)
+static JsonNode *mkstring(char *s, size_t len)
 {
 	JsonNode *ret = mknode(JSON_STRING);
 	ret->string_ = s;
+	ret->length_ = len;
 	return ret;
 }
 
 JsonNode *json_mkstring(const char *s)
 {
-	return mkstring(json_strdup(s));
+	return json_mkstring_len(s, strlen(s));
+}
+
+JsonNode *json_mkstring_len(const char *s, size_t len)
+{
+	return mkstring(json_strdup_len(s, len), len);
 }
 
 JsonNode *json_mknumber(double n)
@@ -753,7 +787,7 @@ static bool parse_value(const char **sp, JsonNode **out)
 			char *str;
 			if (parse_string(&s, out ? &str : NULL)) {
 				if (out)
-					*out = mkstring(str);
+					*out = mkstring(str, strlen(str));
 				*sp = s;
 				return true;
 			}
@@ -1079,7 +1113,7 @@ static void emit_value(SB *out, const JsonNode *node)
 			sb_puts(out, node->bool_ ? "true" : "false");
 			break;
 		case JSON_STRING:
-			emit_string(out, node->string_);
+			emit_string(out, node->string_, node->length_);
 			break;
 		case JSON_NUMBER:
 			emit_number(out, node->number_);
@@ -1106,7 +1140,7 @@ void emit_value_indented(SB *out, const JsonNode *node, const char *space, int i
 			sb_puts(out, node->bool_ ? "true" : "false");
 			break;
 		case JSON_STRING:
-			emit_string(out, node->string_);
+			emit_string(out, node->string_, node->length_);
 			break;
 		case JSON_NUMBER:
 			emit_number(out, node->number_);
@@ -1165,7 +1199,7 @@ static void emit_object(SB *out, const JsonNode *object)
 	
 	sb_putc(out, '{');
 	json_foreach(member, object) {
-		emit_string(out, member->key);
+		emit_string(out, member->key, strlen(member->key));
 		sb_putc(out, ':');
 		emit_value(out, member);
 		if (member->next != NULL)
@@ -1188,7 +1222,7 @@ static void emit_object_indented(SB *out, const JsonNode *object, const char *sp
 	while (member != NULL) {
 		for (i = 0; i < indent_level + 1; i++)
 			sb_puts(out, space);
-		emit_string(out, member->key);
+		emit_string(out, member->key, strlen(member->key));
 		sb_puts(out, ": ");
 		emit_value_indented(out, member, space, indent_level + 1);
 		
@@ -1200,13 +1234,14 @@ static void emit_object_indented(SB *out, const JsonNode *object, const char *sp
 	sb_putc(out, '}');
 }
 
-void emit_string(SB *out, const char *str)
+void emit_string(SB *out, const char *str, size_t length)
 {
 	bool escape_unicode = false;
 	const char *s = str;
+	const char *end = str + length;
 	char *b;
 	
-	assert(utf8_validate(str));
+	assert(utf8_validate_len(str, length));
 	
 	/*
 	 * 14 bytes is enough space to write up to two
@@ -1216,7 +1251,7 @@ void emit_string(SB *out, const char *str)
 	b = out->cur;
 	
 	*b++ = '"';
-	while (*s != 0) {
+	while (s < end) {
 		unsigned char c = *s++;
 		
 		/* Encode the next character, and write it to b. */
@@ -1249,13 +1284,22 @@ void emit_string(SB *out, const char *str)
 				*b++ = '\\';
 				*b++ = 't';
 				break;
+			case '\0':
+				/* Embedded NUL — emit as \u0000 (do not truncate). */
+				*b++ = '\\';
+				*b++ = 'u';
+				*b++ = '0';
+				*b++ = '0';
+				*b++ = '0';
+				*b++ = '0';
+				break;
 			default: {
 				int len;
 				
 				s--;
 				len = utf8_validate_cz(s);
 				
-				if (len == 0) {
+				if (len == 0 || s + len > end) {
 					/*
 					 * Handle invalid UTF-8 character gracefully in production
 					 * by writing a replacement character (U+FFFD)
@@ -1431,7 +1475,7 @@ bool json_check(const JsonNode *node, char errmsg[256])
 	} else if (node->tag == JSON_STRING) {
 		if (node->string_ == NULL)
 			problem("string_ is NULL");
-		if (!utf8_validate(node->string_))
+		if (!utf8_validate_len(node->string_, node->length_))
 			problem("string_ contains invalid UTF-8");
 	} else if (node->tag == JSON_ARRAY || node->tag == JSON_OBJECT) {
 		JsonNode *head = node->children.head;

@@ -48,12 +48,14 @@ struct JsonNode
 	char *key; /* Must be valid UTF-8. */
 	
 	JsonTag tag;
+	/* JSON_STRING only: byte length of string_ (may embed NULs). */
+	size_t length_;
 	union {
 		/* JSON_BOOL */
 		bool bool_;
 		
 		/* JSON_STRING */
-		char *string_; /* Must be valid UTF-8. */
+		char *string_; /* Must be valid UTF-8. May contain embedded NULs. */
 		
 		/* JSON_NUMBER */
 		double number_;
@@ -93,6 +95,7 @@ JsonNode   *json_first_child    (const JsonNode *node);
 JsonNode *json_mknull(void);
 JsonNode *json_mkbool(bool b);
 JsonNode *json_mkstring(const char *s);
+JsonNode *json_mkstring_len(const char *s, size_t len);
 JsonNode *json_mknumber(double n);
 JsonNode *json_mkarray(void);
 JsonNode *json_mkobject(void);

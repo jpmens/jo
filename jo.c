@@ -102,7 +102,7 @@ void json_copy_to_object(JsonNode * obj, JsonNode * object_or_array, int clobber
 			continue;	/* Don't clobber existing keys */
 		if (obj->tag == JSON_OBJECT) {
 			if (node->tag == JSON_STRING)
-				json_append_member(obj, node->key, json_mkstring(node->string_));
+				json_append_member(obj, node->key, json_mkstring_len(node->string_, node->length_));
 			else if (node->tag == JSON_NUMBER)
 				json_append_member(obj, node->key, json_mknumber(node->number_));
 			else if (node->tag == JSON_BOOL)
@@ -119,7 +119,7 @@ void json_copy_to_object(JsonNode * obj, JsonNode * object_or_array, int clobber
 				fprintf(stderr, "PANIC: unhandled JSON type %d\n", node->tag);
 		} else if (obj->tag == JSON_ARRAY) {
 			if (node->tag == JSON_STRING)
-				json_append_element(obj, json_mkstring(node->string_));
+				json_append_element(obj, json_mkstring_len(node->string_, node->length_));
 			if (node->tag == JSON_NUMBER)
 				json_append_element(obj, json_mknumber(node->number_));
 			if (node->tag == JSON_BOOL)
@@ -235,18 +235,18 @@ JsonNode *jo_mkbool(bool b, JsonTag type) {
 	}
 }
 
-JsonNode *jo_mkstring(char *str, JsonTag type) {
+JsonNode *jo_mkstring(char *str, size_t len, JsonTag type) {
 	switch (type) {
 		case JSON_NUMBER:
 			/* Length of string */
-			return json_mknumber(strlen(str));
+			return json_mknumber(len);
 			break;
 		case JSON_BOOL:
 			/* True if not empty */
-			return json_mkbool(strlen(str) > 0);
+			return json_mkbool(len > 0);
 			break;
 		default:
-			return json_mkstring(str);
+			return json_mkstring_len(str, len);
 			break;
 	}
 }
@@ -275,11 +275,11 @@ JsonNode *jo_mknumber(char *str, JsonTag type) {
  * a JsonNode of the correct JSON type.
  */
 
-JsonNode *vnode(char *str, int flags)
+JsonNode *vnode(char *str, size_t len, int flags)
 {
 	JsonTag type = flags_to_tag(flags);
 
-	if (strlen(str) == 0) {
+	if (len == 0) {
 		return (flags & FLAG_SKIPNULLS) ? (JsonNode *)NULL : jo_mknull(type);
 	}
 
@@ -293,44 +293,46 @@ JsonNode *vnode(char *str, int flags)
 			*bp = 0;		/* Chop closing double quote */
 		return json_mkstring(str + 1);
 #endif
-		return jo_mkstring(str, type);
+		return jo_mkstring(str, len, type);
 	}
 
 	char *endptr;
 	double num = strtod(str, &endptr);
 
-	if (!*endptr && isfinite(num)) {
+	/* Require the whole length to parse as a number (embedded NULs fail this). */
+	if (endptr == str + len && isfinite(num)) {
 		return jo_mknumber(str, type);
 	}
 
 	if (!(flags & FLAG_NOBOOL)) {
-		if (strcmp(str, "true") == 0) {
+		if (len == 4 && memcmp(str, "true", 4) == 0) {
 			return jo_mkbool(true, type);
-		} else if (strcmp(str, "false") == 0) {
+		} else if (len == 5 && memcmp(str, "false", 5) == 0) {
 			return jo_mkbool(false, type);
-		} else if (strcmp(str, "null") == 0) {
+		} else if (len == 4 && memcmp(str, "null", 4) == 0) {
 			return jo_mknull(type);
 		}
 	}
 
 	if (*str == '\\') {
 		++str;
+		--len;
 	} else {
 		if (*str == '@' || *str == '%' || *str == ':') {
 			char *filename = str + 1, *content;
 			bool binmode = (*str == '%');
 			bool jsonmode = (*str == ':');
-			size_t len = 0;
+			size_t file_len = 0;
 			JsonNode *j = NULL;
 	
-			if ((content = slurp_file(filename, &len, false)) == NULL) {
+			if ((content = slurp_file(filename, &file_len, false)) == NULL) {
 				errx(1, "Error reading file %s", filename);
 			}
 	
 			if (binmode) {
 				char *encoded;
 	
-				if ((encoded = base64_encode(content, len)) == NULL) {
+				if ((encoded = base64_encode(content, file_len)) == NULL) {
 					errx(1, "Cannot base64-encode file %s", filename);
 				}
 	
@@ -345,11 +347,10 @@ JsonNode *vnode(char *str, int flags)
 	
 			// If it got this far without valid JSON, just consider it a string
 			if (j == NULL) {
-				char *bp = content + strlen(content) - 1;
-	
-				if (*bp == '\n') *bp-- = 0;
-				if (*bp == '\r') *bp = 0;
-				j = json_mkstring(content);
+				/* Trim trailing CR/LF using the true length (NULs allowed). */
+				while (file_len > 0 && (content[file_len - 1] == '\n' || content[file_len - 1] == '\r'))
+					file_len--;
+				j = json_mkstring_len(content, file_len);
 			}
 			free(content);
 			return (j);
@@ -358,7 +359,7 @@ JsonNode *vnode(char *str, int flags)
 
 	if (*str == '{' || *str == '[') {
 		if (type == JSON_STRING) {
-			return json_mkstring(str);
+			return json_mkstring_len(str, len);
 		}
 		JsonNode *obj = json_decode(str);
 
@@ -366,13 +367,13 @@ JsonNode *vnode(char *str, int flags)
 			/* JSON cannot be decoded; return the string */
 			// fprintf(stderr, "Cannot decode JSON from %s\n", str);
 
-			obj = json_mkstring(str);
+			obj = json_mkstring_len(str, len);
 		}
 
 		return (obj);
 	}
 
-	return jo_mkstring(str, type);
+	return jo_mkstring(str, len, type);
 }
 
 /*
@@ -486,12 +487,12 @@ bool resolve_nested(int flags, char **keyp, char key_delim, JsonNode *value, Jso
 	return (false);
 }
 
-int member_to_object(JsonNode *object, int flags, char key_delim, char *kv)
+int member_to_object(JsonNode *object, int flags, char key_delim, char *kv, size_t kv_len)
 {
 	/* we expect key=value or key:value (boolean on last) */
-	char *p = strchr(kv, '=');
-	char *q = strchr(kv, '@');
-	char *r = strchr(kv, ':');
+	char *p = memchr(kv, '=', kv_len);
+	char *q = memchr(kv, '@', kv_len);
+	char *r = memchr(kv, ':', kv_len);
 
 	if ((r && *(r+1) == '=') && !q) {
 		char *filename = p + 1;
@@ -522,7 +523,8 @@ int member_to_object(JsonNode *object, int flags, char key_delim, char *kv)
 	JsonNode *val;
 	if (p) {
 		*p = 0;
-		val = vnode(p+1, flags);
+		size_t vlen = kv_len - (size_t)(p + 1 - kv);
+		val = vnode(p+1, vlen, flags);
 
 		if (!resolve_nested(flags, &kv, key_delim, val, &object))
 			json_append_member(object, kv, val);
@@ -542,12 +544,12 @@ int member_to_object(JsonNode *object, int flags, char key_delim, char *kv)
  * Append kv to the array or object.
  */
 
-void append_kv(JsonNode *object_or_array, int flags, char key_delim, char *kv)
+void append_kv(JsonNode *object_or_array, int flags, char key_delim, char *kv, size_t kv_len)
 {
 	if (flags & FLAG_ARRAY) {
-		json_append_element(object_or_array, vnode(kv, flags));
+		json_append_element(object_or_array, vnode(kv, kv_len, flags));
 	} else {
-		if (member_to_object(object_or_array, flags, key_delim, kv) == -1) {
+		if (member_to_object(object_or_array, flags, key_delim, kv, kv_len) == -1) {
 			fprintf(stderr, "Argument `%s' is neither k=v nor k@v\n", kv);
 		}
 	}
@@ -751,7 +753,7 @@ int main(int argc, char **argv)
 		}
 		while ((buf = slurp_line(stdin, &in_len)) != NULL && in_len > 0) {
 			p = ttyin ? utf8_from_locale(buf, -1) : buf;
-			append_kv(json, flags, key_delim, p);
+			append_kv(json, flags, key_delim, p, ttyin ? strlen(p) : in_len);
 			if (ttyin) utf8_free(p);
 			if (buf) free(buf);
 		}
@@ -772,14 +774,14 @@ int main(int argc, char **argv)
 					default:
 						/* Treat as normal input */
 						p = utf8_from_locale(kv, -1);
-						append_kv(json, flags, key_delim, p);
+						append_kv(json, flags, key_delim, p, strlen(p));
 						utf8_free(p);
 						/* Reset any one-shot coerce flags */
 						flags &= ~(COERCE_MASK);
 				}
 			} else {
 				p = utf8_from_locale(kv, -1);
-				append_kv(json, flags, key_delim, p);
+				append_kv(json, flags, key_delim, p, strlen(p));
 				utf8_free(p);
 				/* Reset any one-shot coerce flags */
 				flags &= ~(COERCE_MASK);
