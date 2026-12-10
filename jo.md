@@ -303,15 +303,6 @@ If a value given to *jo* expands to empty in the shell, then *jo*
 produces a `null` in object mode, and might appear to hang in array
 mode; it is not hanging, rather it's reading *stdin*. This is not a bug.
 
-Numeric values are converted to JSON numbers by default. Shell quoting
-does not force string conversion. Use `--` to end global options, then
-put `-s` before the word to keep its value as a string:
-
-    $ jo a=1.0
-    {"a":1}
-    $ jo -- -s a=1.0
-    {"a":"1.0"}
-
 Omitting a closing bracket on a nested element causes a diagnostic
 message to print, but the output contains garbage anyway. This was
 designed thusly.

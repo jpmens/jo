@@ -445,18 +445,6 @@ to hang in array mode; it is not hanging, rather it\(cqs reading
 \f[I]stdin\f[R].
 This is not a bug.
 .PP
-Numeric values are converted to JSON numbers by default.
-Shell quoting does not force string conversion.
-Use \f[CR]\-\-\f[R] to end global options, then put \f[CR]\-s\f[R]
-before the word to keep its value as a string:
-.IP
-.EX
-$ jo a=1.0
-{\(dqa\(dq:1}
-$ jo \-\- \-s a=1.0
-{\(dqa\(dq:\(dq1.0\(dq}
-.EE
-.PP
 Omitting a closing bracket on a nested element causes a diagnostic
 message to print, but the output contains garbage anyway.
 This was designed thusly.
