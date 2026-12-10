@@ -445,15 +445,15 @@ to hang in array mode; it is not hanging, rather it\(cqs reading
 \f[I]stdin\f[R].
 This is not a bug.
 .PP
-Numeric values are converted to numbers which can produce undesired
-results.
-If you quote a numeric value, \f[I]jo\f[R] will make it a string.
-Compare the following:
+Numeric values are converted to JSON numbers by default.
+Shell quoting does not force string conversion.
+Use \f[CR]\-\-\f[R] to end global options, then put \f[CR]\-s\f[R]
+before the word to keep its value as a string:
 .IP
 .EX
 $ jo a=1.0
 {\(dqa\(dq:1}
-$ jo a=\(rs\(dq1.0\(rs\(dq
+$ jo \-\- \-s a=1.0
 {\(dqa\(dq:\(dq1.0\(dq}
 .EE
 .PP
