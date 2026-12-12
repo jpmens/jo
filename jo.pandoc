@@ -30,7 +30,7 @@ interpreted as an _object path_, whose individual components are separated by th
 
 value action
 ----- ------
-@file substitute the contents of _file_ as-is
+@file substitute the contents of _file_, stripping one final LF, CRLF, or CR
 %file substitute the contents of _file_ in base64-encoded form
 :file interpret the contents of _file_ as JSON, and substitute the result
 
