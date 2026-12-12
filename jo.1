@@ -445,18 +445,6 @@ to hang in array mode; it is not hanging, rather it\(cqs reading
 \f[I]stdin\f[R].
 This is not a bug.
 .PP
-Numeric values are converted to numbers which can produce undesired
-results.
-If you quote a numeric value, \f[I]jo\f[R] will make it a string.
-Compare the following:
-.IP
-.EX
-$ jo a=1.0
-{\(dqa\(dq:1}
-$ jo a=\(rs\(dq1.0\(rs\(dq
-{\(dqa\(dq:\(dq1.0\(dq}
-.EE
-.PP
 Omitting a closing bracket on a nested element causes a diagnostic
 message to print, but the output contains garbage anyway.
 This was designed thusly.
