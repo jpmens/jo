@@ -29,6 +29,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define JSON_MAX_DEPTH 1024
+
 #define out_of_memory() do {                    \
 		fprintf(stderr, "Out of memory.\n");    \
 		exit(EXIT_FAILURE);                     \
@@ -355,11 +357,11 @@ static void to_surrogate_pair(js_uchar_t unicode, uint16_t *uc, uint16_t *lc)
 #define is_space(c) ((c) == '\t' || (c) == '\n' || (c) == '\r' || (c) == ' ')
 #define is_digit(c) ((c) >= '0' && (c) <= '9')
 
-static bool parse_value     (const char **sp, JsonNode        **out);
+static bool parse_value     (const char **sp, JsonNode        **out, int depth);
 static bool parse_string    (const char **sp, char            **out);
 static bool parse_number    (const char **sp, double           *out);
-static bool parse_array     (const char **sp, JsonNode        **out);
-static bool parse_object    (const char **sp, JsonNode        **out);
+static bool parse_array     (const char **sp, JsonNode        **out, int depth);
+static bool parse_object    (const char **sp, JsonNode        **out, int depth);
 static bool parse_hex16     (const char **sp, uint16_t         *out);
 
 static bool expect_literal  (const char **sp, const char *str);
@@ -394,7 +396,7 @@ JsonNode *json_decode(const char *json)
 	JsonNode *ret;
 	
 	skip_space(&s);
-	if (!parse_value(&s, &ret))
+	if (!parse_value(&s, &ret, 0))
 		return NULL;
 	
 	skip_space(&s);
@@ -465,7 +467,7 @@ bool json_validate(const char *json)
 	const char *s = json;
 	
 	skip_space(&s);
-	if (!parse_value(&s, NULL))
+	if (!parse_value(&s, NULL, 0))
 		return false;
 	
 	skip_space(&s);
@@ -717,9 +719,12 @@ void json_remove_from_parent(JsonNode *node)
 	}
 }
 
-static bool parse_value(const char **sp, JsonNode **out)
+static bool parse_value(const char **sp, JsonNode **out, int depth)
 {
 	const char *s = *sp;
+
+	if (depth > JSON_MAX_DEPTH)
+		return false;
 	
 	switch (*s) {
 		case 'n':
@@ -761,14 +766,14 @@ static bool parse_value(const char **sp, JsonNode **out)
 		}
 		
 		case '[':
-			if (parse_array(&s, out)) {
+			if (parse_array(&s, out, depth + 1)) {
 				*sp = s;
 				return true;
 			}
 			return false;
 		
 		case '{':
-			if (parse_object(&s, out)) {
+			if (parse_object(&s, out, depth + 1)) {
 				*sp = s;
 				return true;
 			}
@@ -787,7 +792,7 @@ static bool parse_value(const char **sp, JsonNode **out)
 	}
 }
 
-static bool parse_array(const char **sp, JsonNode **out)
+static bool parse_array(const char **sp, JsonNode **out, int depth)
 {
 	const char *s = *sp;
 	JsonNode *ret = out ? json_mkarray() : NULL;
@@ -803,7 +808,7 @@ static bool parse_array(const char **sp, JsonNode **out)
 	}
 	
 	for (;;) {
-		if (!parse_value(&s, out ? &element : NULL))
+		if (!parse_value(&s, out ? &element : NULL, depth))
 			goto failure;
 		skip_space(&s);
 		
@@ -831,7 +836,7 @@ failure:
 	return false;
 }
 
-static bool parse_object(const char **sp, JsonNode **out)
+static bool parse_object(const char **sp, JsonNode **out, int depth)
 {
 	const char *s = *sp;
 	JsonNode *ret = out ? json_mkobject() : NULL;
@@ -856,7 +861,7 @@ static bool parse_object(const char **sp, JsonNode **out)
 			goto failure_free_key;
 		skip_space(&s);
 		
-		if (!parse_value(&s, out ? &value : NULL))
+		if (!parse_value(&s, out ? &value : NULL, depth))
 			goto failure_free_key;
 		skip_space(&s);
 		
