@@ -345,10 +345,10 @@ JsonNode *vnode(char *str, int flags)
 	
 			// If it got this far without valid JSON, just consider it a string
 			if (j == NULL) {
-				char *bp = content + strlen(content) - 1;
+				size_t n = strlen(content);
 	
-				if (*bp == '\n') *bp-- = 0;
-				if (*bp == '\r') *bp = 0;
+				if (n > 0 && content[n - 1] == '\n') content[--n] = 0;
+				if (n > 0 && content[n - 1] == '\r') content[--n] = 0;
 				j = json_mkstring(content);
 			}
 			free(content);
