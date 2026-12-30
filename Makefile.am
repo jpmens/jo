@@ -74,4 +74,5 @@ EXTRA_DIST	= $(jo_EXTRA) \
 		  tests/jo.24.sh tests/jo.24.exp \
 		  tests/jo.25.sh tests/jo.25.exp \
 		  tests/jo.26.sh tests/jo.26.exp \
-		  tests/jo.27.sh tests/jo.27.exp
+		  tests/jo.27.sh tests/jo.27.exp \
+		  tests/jo.28.sh tests/jo.28.exp
