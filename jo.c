@@ -493,7 +493,8 @@ int member_to_object(JsonNode *object, int flags, char key_delim, char *kv)
 	char *q = strchr(kv, '@');
 	char *r = strchr(kv, ':');
 
-	if ((r && *(r+1) == '=') && !q) {
+	/* := is only an operator if its = is the one that ends the key */
+	if (p && p > kv && *(p-1) == ':' && (!q || q > p)) {
 		char *filename = p + 1;
 		char *content;
 		size_t len;
@@ -509,7 +510,7 @@ int member_to_object(JsonNode *object, int flags, char key_delim, char *kv)
 			errx(1, "Cannot decode JSON in file %s", filename);
 		}
 
-		*r = 0;		/* Chop at ":=" */
+		*(p-1) = 0;		/* Chop at ":=" */
 		if (!resolve_nested(flags, &kv, key_delim, o, &object))
 			json_append_member(object, kv, o);
 		return (0);
