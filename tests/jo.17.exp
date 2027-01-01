@@ -9,6 +9,8 @@
 ["-s",2,true]
 ["--test","--toast"]
 {"--test":"--toast"}
+["java","-server","-server",5,true,"-jar","app.jar"]
+{"-size":10}
 [true,"--toast","--test","--toast",6,"--toast"]
 {"s":false,"n":false,"b":false,"a":false}
 {"s":true,"n":true,"b":true,"a":true}

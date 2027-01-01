@@ -14,6 +14,8 @@ ${JO:-jo} -a -- -s -s -n -n -b -b
 # non-flag strings should be read as normal strings, even if they begin with "-"
 ${JO:-jo} -a -- --test --toast
 ${JO:-jo} -- --test=--toast
+${JO:-jo} -a -- java -server -s -server -n -name -b -big -jar app.jar
+${JO:-jo} -- -size=10
 
 # coercion is one-shot, so all "--toast" strings are normal input
 ${JO:-jo} -a -- -b --test --toast -s --test --toast -n --test --toast
