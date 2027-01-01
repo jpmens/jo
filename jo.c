@@ -757,7 +757,8 @@ int main(int argc, char **argv)
 		}
 	} else {
 		while ((kv = *argv++)) {
-			if (kv[0] == '-' && !(flags & COERCE_MASK)) {
+			/* Only a dash and one letter can be a coerce flag */
+			if (kv[0] == '-' && kv[1] && !kv[2] && !(flags & COERCE_MASK)) {
 				/* Set one-shot coerce flag */
 				switch (kv[1]) {
 					case 'b':
